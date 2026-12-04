@@ -65,6 +65,28 @@
   .legend button.legnote:hover { border-color:var(--accent); }
   .legend button.legnote:active { transform:scale(.93); }
   .legend button.legnote .ln { color:var(--muted); font-size:11px; }
+  /* 目標模式：答對 N 種不同和弦 */
+  .goalrow { display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap; margin-top:12px; font-size:13px; color:var(--muted); }
+  .goalrow select { font:inherit; font-size:13px; color:var(--text); background:#262c4a; border:1px solid var(--line); border-radius:8px; padding:5px 8px; }
+  .goalrow button { font-size:12px; padding:5px 10px; border-radius:8px; }
+  #goalProg { margin-top:10px; }
+  .goalbar { height:8px; background:#262c4a; border-radius:5px; overflow:hidden; }
+  .goalbar > div { height:100%; background:linear-gradient(90deg,var(--accent),var(--ok)); transition:width .4s; }
+  .goaltxt { text-align:center; font-size:13px; margin:6px 0 4px; }
+  .goalgot { display:flex; flex-wrap:wrap; gap:5px; justify-content:center; }
+  .goalgot span { font-size:11px; padding:3px 8px; border-radius:10px; background:#1f3b33; color:#9ff0c9; border:1px solid #2c5a4b; }
+  .goalgot span.new { animation:gotpop .6s; }
+  @keyframes gotpop { 0%{transform:scale(.3)} 60%{transform:scale(1.25)} 100%{transform:scale(1)} }
+  /* 完成慶祝 */
+  #celebrate { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(5,7,15,.65); z-index:50; padding:20px; }
+  #celebrate .box { background:var(--card); border:2px solid var(--accent); border-radius:20px; padding:26px 22px; text-align:center; max-width:360px; width:100%;
+    box-shadow:0 0 40px rgba(108,123,255,.55); animation:celpop .55s cubic-bezier(.2,1.6,.4,1); }
+  #celebrate .big { font-size:56px; line-height:1.1; animation:celbounce 1s ease-in-out infinite alternate; }
+  #celebrate h2 { font-size:22px; margin:10px 0 6px; }
+  #celebrate p { color:var(--muted); font-size:14px; line-height:1.6; margin-bottom:16px; }
+  @keyframes celpop { from{transform:scale(.3); opacity:0} to{transform:scale(1); opacity:1} }
+  @keyframes celbounce { from{transform:translateY(0) rotate(-6deg)} to{transform:translateY(-8px) rotate(6deg)} }
+  #confetti { position:fixed; inset:0; pointer-events:none; z-index:60; }
 </style>
 </head>
 <body>
@@ -91,6 +113,22 @@
       <div>總題 <b id="total">0</b></div>
       <div>連續 <b id="streak">0</b></div>
     </div>
+    <div class="goalrow">
+      🎯 目標：答對
+      <select id="goalSel">
+        <option value="0">不設定</option>
+        <option value="3">3</option>
+        <option value="5">5</option>
+        <option value="8">8</option>
+        <option value="10">10</option>
+        <option value="15">15</option>
+        <option value="20">20</option>
+        <option value="-1">全部勾選的</option>
+      </select>
+      種不同和弦
+      <button id="goalReset" title="清除目前已聽出的和弦，重新計算">重置</button>
+    </div>
+    <div id="goalProg"></div>
   </div>
 
   <div class="card">
@@ -147,8 +185,18 @@
   </div>
 
   <div class="sub" style="max-width:620px">
-    <b>版本 v56</b>
+    <b>版本 v57</b>
   </div>
+
+  <div id="celebrate">
+    <div class="box">
+      <div class="big">🏆</div>
+      <h2 id="celTitle">挑戰完成！</h2>
+      <p id="celText"></p>
+      <button class="primary wide" id="celBtn">🎉 再挑戰一輪</button>
+    </div>
+  </div>
+  <canvas id="confetti" style="display:none"></canvas>
 
 <script>
 /* ================= 音源：真鋼琴取樣（aac/*.m4a） ================= */
@@ -381,6 +429,18 @@ function playSuccess(){
   const now=ctx.currentTime, mf=m=>440*Math.pow(2,(m-69)/12);
   [72,76,79,84].forEach((m,i)=> bell(mf(m), now+i*0.075, 0.55, 0.22)); // C-E-G-C 上行
   bell(mf(88), now+0.30, 0.9, 0.18);                                    // 高音收尾閃亮
+}
+/* 目標完成：大驚喜音效(快速上行琶音 → 鋼琴大和弦齊鳴 + 鈴聲 → 閃亮下行 → 高八度收尾) */
+function playFanfare(){
+  if(!ctx) return;
+  const t0=ctx.currentTime+0.6, mf=m=>440*Math.pow(2,(m-69)/12);    // 等答對鈴聲先響完
+  [60,64,67,72,76,79,84,88].forEach((m,i)=>bell(mf(m), t0+i*0.055, 0.45, 0.13));  // 兩個八度快速上行
+  const t1=t0+0.5;
+  if(samplesReady) [36,48,55,60,64,67,72,76].forEach(m=>playNote(m, t1-ctx.currentTime, 5.0, 'piano', 0.55));  // 鋼琴 C 大和弦
+  [72,76,79,84].forEach(m=>bell(mf(m), t1, 1.6, 0.08));
+  for(let i=0;i<12;i++) bell(mf(100-i*2-(i%2?3:0)), t1+0.2+i*0.06, 0.35, 0.05);    // 閃亮下行
+  const t2=t1+1.05;
+  [79,84,88,91,96].forEach((m,i)=>bell(mf(m), t2+i*0.03, 1.8, 0.07));                // 高八度收尾
 }
 function playWrong(){                              // 答錯：低沉下行「嗚—」提示音
   if(!ctx) return;
@@ -794,11 +854,14 @@ function flashHead(midi){                        // 譜上該音「正在發聲�
 let playStyle='both', appMode='quiz', practiceRoot=-1, instrument='piano';
 let enabledVoicings=new Set(VOICINGS.filter(v=>!v.inv && v.key!=='close' && v.key!=='shell').map(v=>v.key));   // 預設：Drop系列+雙手(原位/Shell/轉位預設關)
 let enabled=new Set(['7','mi7','Maj7','dim7','mi7b5']);
+let goalN=0;                       // 目標：答對幾「種」不同和弦(0=不設定, -1=全部勾選的)；出題機率不受影響
+let goalGot=[];                    // 本輪已答對過的和弦種類(key，依答對順序)
+let goalDone=false;
 // 記住勾選：存在此瀏覽器 localStorage（同網址下永久有效，換網址/清資料才會忘）
 const LS_KEY='chordTrainer.v1';
 function saveSettings(){ try{ localStorage.setItem(LS_KEY, JSON.stringify({
   enabled:[...enabled], voic:[...enabledVoicings],
-  inst:instrument, play:playStyle, root:practiceRoot, mode:appMode, vol:userVolume, rev:userReverb, bass:userBass
+  inst:instrument, play:playStyle, root:practiceRoot, mode:appMode, vol:userVolume, rev:userReverb, bass:userBass, goal:goalN
 })); }catch(e){} }
 (function loadSettings(){ try{
   const s=JSON.parse(localStorage.getItem(LS_KEY)||'null'); if(!s) return;
@@ -811,6 +874,7 @@ function saveSettings(){ try{ localStorage.setItem(LS_KEY, JSON.stringify({
   if(typeof s.vol==='number' && s.vol>=0 && s.vol<=2) userVolume=s.vol;
   if(typeof s.rev==='number' && s.rev>=0 && s.rev<=0.5) userReverb=s.rev;
   if(typeof s.bass==='number' && s.bass>=0 && s.bass<=12) userBass=s.bass;
+  if(typeof s.goal==='number' && s.goal>=-1 && s.goal<=29) goalN=s.goal;
 }catch(e){} })();
 const chipWrap=document.getElementById('chipSet');
 const chordChips={};
@@ -829,7 +893,7 @@ CHGROUPS.forEach(g=>{
     c.onclick=()=>{
       if(enabled.has(q.key)){ if(enabled.size<=2) return; enabled.delete(q.key); c.classList.remove('sel'); }
       else { enabled.add(q.key); c.classList.add('sel'); }
-      saveSettings(); refreshGroups(); renderAnswers();
+      saveSettings(); refreshGroups(); renderAnswers(); renderGoal();
     };
     body.appendChild(c);
   });
@@ -867,7 +931,7 @@ function chordAvailable(q, root){
 }
 function updateAvailability(){
   QUALITIES.forEach(q=>{ const c=chordChips[q.key]; if(c) c.classList.toggle('na', !chordAvailable(q,-1)); });
-  renderAnswers();
+  renderAnswers(); renderGoal();
 }
 document.getElementById('playmode').querySelectorAll('button').forEach(b=>{
   b.onclick=()=>{ playStyle=b.dataset.p; document.querySelectorAll('#playmode button').forEach(x=>x.classList.remove('sel')); b.classList.add('sel'); saveSettings(); };
@@ -1006,7 +1070,8 @@ function answer(key, btn){
   const noteStr=[...currentQ.notes].sort((a,b)=>a-b).map(noteName).join(' · ');
   const tag=`${rootName} ${currentQ.q.label} · <span style="color:var(--muted)">${currentQ.type}</span><br><span style="color:var(--muted);font-size:13px">${noteStr}</span>`;
   if(correct){ stats.right++; stats.streak++; playSuccess();
-    document.getElementById('feedback').innerHTML='✅ 答對！ '+tag;
+    const newKind=goalCorrect(currentQ.q.key);
+    document.getElementById('feedback').innerHTML='✅ 答對！ '+(newKind?'<span style="color:var(--ok)">🆕 新種類 +1</span> ':'')+tag;
   } else { stats.streak=0; playWrong(); btn.classList.add('wrong');
     document.getElementById('feedback').innerHTML='❌ 正解：'+tag;
   }
@@ -1022,6 +1087,69 @@ document.getElementById('newBtn').onclick=async ()=>{
   newQuestion();
 };
 document.getElementById('replayBtn').onclick=()=>{ if(currentQ) playChord(currentQ.notes, playStyle); };
+
+/* ================= 目標模式：答對 N 種「不同」和弦即完成（出題機率不變，仍完全隨機） ================= */
+let goalStart={right:0,total:0};                 // 本輪開始時的答題數(算本輪答對率)
+function goalTarget(){                           // 實際目標＝設定值，但不超過「目前勾選且可出題」的和弦種類數
+  if(!goalN) return 0;
+  const avail=enabledQualities().filter(q=>chordAvailable(q,-1)).length;
+  return goalN<0 ? avail : Math.min(goalN, avail);
+}
+const goalCount = () => goalGot.filter(k=>enabled.has(k)).length;   // 取消勾選的和弦不算進度
+function renderGoal(newKey){
+  const el=document.getElementById('goalProg'); if(!el) return;
+  const T=goalTarget();
+  if(!T){ el.innerHTML=''; return; }
+  const got=goalGot.filter(k=>enabled.has(k)), n=Math.min(got.length,T);
+  const note=(goalN>0 && goalN>T) ? `<br><span style="color:var(--muted);font-size:11px">目前只勾了 ${T} 種可出題的和弦，目標以 ${T} 種計</span>` : '';
+  el.innerHTML=`<div class="goalbar"><div style="width:${n/T*100}%"></div></div>
+    <div class="goaltxt">已聽出 <b>${n}</b> / ${T} 種${goalDone?' 🏆':''}${note}</div>
+    <div class="goalgot">${got.map(k=>{ const q=QUALITIES.find(x=>x.key===k); return `<span${k===newKey?' class="new"':''}>${q?q.label:k}</span>`; }).join('')}</div>`;
+}
+function goalCorrect(key){                       // 答對時呼叫；回傳是否為本輪「新種類」
+  const T=goalTarget(); if(!T) return false;
+  const isNew=!goalGot.includes(key); if(isNew) goalGot.push(key);
+  if(!goalDone && goalCount()>=T){ goalDone=true; const snap={right:stats.right,total:stats.total}; setTimeout(()=>celebrate(T,snap), 450); }
+  renderGoal(isNew?key:null);
+  return isNew;
+}
+function resetGoal(){ goalGot=[]; goalDone=false; goalStart={right:stats.right,total:stats.total}; renderGoal(); }
+function celebrate(T, snap){                     // snap：達成當下的答題數(避免延遲期間又作答而算錯)
+  playFanfare();
+  const tot=snap.total-goalStart.total, ok=snap.right-goalStart.right, acc=tot?Math.round(ok/tot*100):0;
+  document.getElementById('celTitle').textContent='🎉 挑戰完成！';
+  document.getElementById('celText').innerHTML=`你已經聽出 <b style="color:var(--text);font-size:18px">${T}</b> 種不同的和弦！<br>本輪共作答 ${tot} 題，答對率 ${acc}%`;
+  document.getElementById('celebrate').style.display='flex';
+  launchConfetti();
+}
+function launchConfetti(){
+  const cv=document.getElementById('confetti'), c=cv.getContext('2d'), dpr=window.devicePixelRatio||1;
+  const W=innerWidth, H=innerHeight;
+  cv.width=W*dpr; cv.height=H*dpr; c.setTransform(dpr,0,0,dpr,0,0); cv.style.display='block';
+  const cols=['#6c7bff','#3ecf8e','#ff9f5a','#5ac8ff','#ffd54a','#ff6b6b','#e879f9'];
+  const P=[];
+  for(let i=0;i<200;i++){ const fromLeft=i%2===0;            // 從左右下角兩邊噴發
+    P.push({ x:fromLeft?0:W, y:H*0.85, vx:(fromLeft?1:-1)*(4+Math.random()*9), vy:-(9+Math.random()*13),
+      r:4+Math.random()*5, rot:Math.random()*6, vr:(Math.random()-.5)*0.35, col:cols[randInt(cols.length)], rect:Math.random()<0.6 }); }
+  const t0=performance.now();
+  (function step(now){
+    const k=(now-t0)/1000; c.clearRect(0,0,W,H);
+    c.globalAlpha=Math.max(0, Math.min(1, 3.6-k));
+    P.forEach(p=>{ p.vy+=0.32; p.vx*=0.985; p.x+=p.vx; p.y+=p.vy; p.rot+=p.vr;
+      c.save(); c.translate(p.x,p.y); c.rotate(p.rot); c.fillStyle=p.col;
+      if(p.rect) c.fillRect(-p.r,-p.r/2.5,p.r*2,p.r/1.25); else { c.beginPath(); c.arc(0,0,p.r/1.6,0,7); c.fill(); }
+      c.restore(); });
+    if(k<3.6) requestAnimationFrame(step); else { c.clearRect(0,0,W,H); cv.style.display='none'; }
+  })(t0);
+}
+document.getElementById('goalSel').onchange=e=>{
+  goalN=+e.target.value; saveSettings();
+  const T=goalTarget(); goalDone = !!T && goalCount()>=T;   // 調低目標時若已達成→直接標記完成(不重播慶祝)
+  renderGoal();
+};
+document.getElementById('goalReset').onclick=resetGoal;
+document.getElementById('celBtn').onclick=()=>{ document.getElementById('celebrate').style.display='none'; resetGoal(); };
+document.getElementById('goalSel').value=String(goalN);
 // 套用已儲存的設定到畫面（下次開啟＝上次關閉的狀態）
 document.querySelectorAll('#playmode button').forEach(b=>b.classList.toggle('sel', b.dataset.p===playStyle));
 document.getElementById('vol').value = Math.round(userVolume*60);   // 60格=unity(userVolume 1.0)
