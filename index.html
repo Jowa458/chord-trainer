@@ -147,7 +147,7 @@
   </div>
 
   <div class="sub" style="max-width:620px">
-    <b>版本 v55</b>
+    <b>版本 v56</b>
   </div>
 
 <script>
@@ -451,8 +451,8 @@ const QUALITIES=[
 QUALITIES.forEach(q=>q.iv=q.tones.map(t=>t[0]));
 
 /* ================= 邊界條件（物理限制） ================= */
-let RANGE_LO=29, RANGE_HI=96; const MAX_HAND=16, MAX_UPPER_GAP=12;   // 鋼琴 F1~C7；管弦樂 C2~B5
-function applyRange(){ if(instrument==='orch'){ RANGE_LO=36; RANGE_HI=83; } else { RANGE_LO=29; RANGE_HI=96; } }  // 管弦樂下限C2上限B5
+let RANGE_LO=36, RANGE_HI=84; const MAX_HAND=16, MAX_UPPER_GAP=12;   // 鋼琴 C2~C6(實戰常用區)；管弦樂 C2~B5
+function applyRange(){ if(instrument==='orch'){ RANGE_LO=36; RANGE_HI=83; } else { RANGE_LO=36; RANGE_HI=84; } }  // 鋼琴C2~C6；管弦樂C2~B5
 const inRange = n => n.every(m=>m>=RANGE_LO && m<=RANGE_HI);
 // 把音組拆成左右手：找最寬的自然分手點，兩手各不超過十度
 function splitHands(sorted){
@@ -476,7 +476,7 @@ function voiceOk(notes, rootPc){
     let stacked=true; for(let i=0;i<s.length-1;i++) if(s[i+1]-s[i]>4){ stacked=false; break; }
     if(stacked) return null;
   }
-  if(s.length>1 && s[1]<45) return null;                                       // A2 以下只允許有最低音一個(次低音需≥A2)
+  if(s.length>1 && s[1]<48) return null;                                       // C3 以下只允許有最低音一個(次低音需≥C3，上方聲部不貼著低音)
   if(s.length>1){                                                              // bass 最大距離依上聲部高度調整：越高 bass 越靠近
     const maxGap = s[1]<=52 ? 24 : (s[1]<=64 ? 19 : 12);                        // 低→兩個八度；中→十二度；高→一個八度
     if(s[1]-s[0]>maxGap) return null;
@@ -573,10 +573,15 @@ function poolFor(rootPc, q){
 function weightOf(v){                 // 輕度偏向「常彈」：中音域 + 常用型 + bass約一個八度
   let w=1; const s=[...v.notes].sort((a,b)=>a-b);
   const hi=s[s.length-1], lo=s[0], bg=s.length>1?s[1]-s[0]:0, t=v.type||'';
-  if(hi>84) w*=0.5; if(hi>90) w*=0.6;          // 太高的和弦少見
+  if(hi>79) w*=0.5;                             // 最高音超過 G5 → 少見(多數落在 C5~G5)
   if(lo>=36 && lo<=50) w*=1.3;                  // 常見低音區 C2~D3
-  if(lo<34) w*=0.7;
-  if(bg>=7 && bg<=16) w*=1.2; else if(bg>19) w*=0.55;   // bass約八度最常見；太開(>12度)變少
+  if(bg>=12 && bg<=19) w*=1.4;                  // bass 與上方聲部拉開 八度~十二度 最常見
+  else if(bg<7) w*=0.7;                         // bass 貼太近 → 少一點
+  else if(bg>19) w*=0.55;                       // 太開(>十二度) → 少一點
+  if(s.length>1){                               // 上方聲部中心落在 C4~E5(右手常用區)
+    const up=s.slice(1), uc=up.reduce((a,b)=>a+b,0)/up.length;
+    if(uc>=60 && uc<=76) w*=1.3;
+  }
   if(t.includes('雙手')) w*=1.4;
   else if(t.includes('標準原位')) w*=1.15;
   else if(t.includes('Drop 2+4')) w*=0.55;
