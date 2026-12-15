@@ -76,6 +76,7 @@
   .goalgot { display:flex; flex-wrap:wrap; gap:5px; justify-content:center; }
   .goalgot span { font-size:11px; padding:3px 8px; border-radius:10px; background:#1f3b33; color:#9ff0c9; border:1px solid #2c5a4b; }
   .goalgot span.new { animation:gotpop .6s; }
+  .goalgot span.miss { background:#3b1f24; color:#ffb3b3; border-color:#5a2c33; }
   @keyframes gotpop { 0%{transform:scale(.3)} 60%{transform:scale(1.25)} 100%{transform:scale(1)} }
   /* 完成慶祝 */
   #celebrate { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(5,7,15,.65); z-index:50; padding:20px; }
@@ -185,7 +186,7 @@
   </div>
 
   <div class="sub" style="max-width:620px">
-    <b>版本 v57</b>
+    <b>版本 v58</b>
   </div>
 
   <div id="celebrate">
@@ -856,6 +857,7 @@ let enabledVoicings=new Set(VOICINGS.filter(v=>!v.inv && v.key!=='close' && v.ke
 let enabled=new Set(['7','mi7','Maj7','dim7','mi7b5']);
 let goalN=0;                       // 目標：答對幾「種」不同和弦(0=不設定, -1=全部勾選的)；出題機率不受影響
 let goalGot=[];                    // 本輪已答對過的和弦種類(key，依答對順序)
+let goalMiss=[];                   // 待補回：題目是這種和弦卻答錯 → 必須之後再答對它才算(出題仍隨機,不加重)
 let goalDone=false;
 // 記住勾選：存在此瀏覽器 localStorage（同網址下永久有效，換網址/清資料才會忘）
 const LS_KEY='chordTrainer.v1';
@@ -1070,10 +1072,12 @@ function answer(key, btn){
   const noteStr=[...currentQ.notes].sort((a,b)=>a-b).map(noteName).join(' · ');
   const tag=`${rootName} ${currentQ.q.label} · <span style="color:var(--muted)">${currentQ.type}</span><br><span style="color:var(--muted);font-size:13px">${noteStr}</span>`;
   if(correct){ stats.right++; stats.streak++; playSuccess();
-    const newKind=goalCorrect(currentQ.q.key);
-    document.getElementById('feedback').innerHTML='✅ 答對！ '+(newKind?'<span style="color:var(--ok)">🆕 新種類 +1</span> ':'')+tag;
+    const g=goalCorrect(currentQ.q.key);
+    const gTag = g==='new' ? '<span style="color:var(--ok)">🆕 新種類 +1</span> ' : g==='back' ? '<span style="color:var(--ok)">🔁 補回成功</span> ' : '';
+    document.getElementById('feedback').innerHTML='✅ 答對！ '+gTag+tag;
   } else { stats.streak=0; playWrong(); btn.classList.add('wrong');
-    document.getElementById('feedback').innerHTML='❌ 正解：'+tag;
+    const missed=goalWrong(currentQ.q.key);
+    document.getElementById('feedback').innerHTML='❌ 正解：'+tag+(missed?`<br><span style="color:#ffb3b3;font-size:13px">「${currentQ.q.label}」列入待補回，之後再答對它才算</span>`:'');
   }
   drawStaff(currentQ);
   document.getElementById('feedback').innerHTML += '<br><span style="color:var(--muted);font-size:12px">👆 點任一選項可用「相同位置」試聽比較</span>';
@@ -1096,24 +1100,40 @@ function goalTarget(){                           // 實際目標＝設定值，�
   return goalN<0 ? avail : Math.min(goalN, avail);
 }
 const goalCount = () => goalGot.filter(k=>enabled.has(k)).length;   // 取消勾選的和弦不算進度
+const goalPending = () => goalMiss.filter(k=>enabled.has(k));        // 仍勾選中的待補回和弦(取消勾選的不擋完成)
+const goalReached = T => goalCount()>=T && goalPending().length===0; // 完成＝種類數達標 且 沒有待補回
+const qLabel = k => { const q=QUALITIES.find(x=>x.key===k); return q?q.label:k; };
 function renderGoal(newKey){
   const el=document.getElementById('goalProg'); if(!el) return;
   const T=goalTarget();
   if(!T){ el.innerHTML=''; return; }
-  const got=goalGot.filter(k=>enabled.has(k)), n=Math.min(got.length,T);
+  const got=goalGot.filter(k=>enabled.has(k)), miss=goalPending(), n=Math.min(got.length,T);
   const note=(goalN>0 && goalN>T) ? `<br><span style="color:var(--muted);font-size:11px">目前只勾了 ${T} 種可出題的和弦，目標以 ${T} 種計</span>` : '';
+  const block=(!goalDone && n>=T && miss.length) ? `<br><span style="color:#ffb3b3;font-size:12px">種類已達標，還要補回答錯過的：${miss.map(qLabel).join('、')}</span>` : '';
   el.innerHTML=`<div class="goalbar"><div style="width:${n/T*100}%"></div></div>
-    <div class="goaltxt">已聽出 <b>${n}</b> / ${T} 種${goalDone?' 🏆':''}${note}</div>
-    <div class="goalgot">${got.map(k=>{ const q=QUALITIES.find(x=>x.key===k); return `<span${k===newKey?' class="new"':''}>${q?q.label:k}</span>`; }).join('')}</div>`;
+    <div class="goaltxt">已聽出 <b>${n}</b> / ${T} 種${goalDone?' 🏆':''}${miss.length?`　待補回 <b style="color:#ffb3b3">${miss.length}</b> 種`:''}${block}${note}</div>
+    <div class="goalgot">${got.map(k=>`<span${k===newKey?' class="new"':''}>${qLabel(k)}</span>`).join('')}${miss.map(k=>`<span class="miss" title="答錯過，要再答對一次">✗ ${qLabel(k)}</span>`).join('')}</div>`;
 }
-function goalCorrect(key){                       // 答對時呼叫；回傳是否為本輪「新種類」
-  const T=goalTarget(); if(!T) return false;
+function goalCheckDone(T){
+  if(!goalDone && goalReached(T)){ goalDone=true; const snap={right:stats.right,total:stats.total}; setTimeout(()=>celebrate(T,snap), 450); }
+}
+function goalCorrect(key){                       // 答對時呼叫；回傳 'new'(新種類) / 'back'(補回) / null
+  const T=goalTarget(); if(!T) return null;
+  const wasMiss=goalMiss.includes(key);
+  if(wasMiss) goalMiss=goalMiss.filter(k=>k!==key);
   const isNew=!goalGot.includes(key); if(isNew) goalGot.push(key);
-  if(!goalDone && goalCount()>=T){ goalDone=true; const snap={right:stats.right,total:stats.total}; setTimeout(()=>celebrate(T,snap), 450); }
+  goalCheckDone(T);
   renderGoal(isNew?key:null);
-  return isNew;
+  return wasMiss ? 'back' : (isNew ? 'new' : null);
 }
-function resetGoal(){ goalGot=[]; goalDone=false; goalStart={right:stats.right,total:stats.total}; renderGoal(); }
+function goalWrong(key){                         // 題目是 key 卻答錯：取消該種類的完成，列入待補回
+  const T=goalTarget(); if(!T || goalDone) return false;   // 已完成的這輪不再變動
+  goalGot=goalGot.filter(k=>k!==key);
+  if(!goalMiss.includes(key)) goalMiss.push(key);
+  renderGoal();
+  return true;
+}
+function resetGoal(){ goalGot=[]; goalMiss=[]; goalDone=false; goalStart={right:stats.right,total:stats.total}; renderGoal(); }
 function celebrate(T, snap){                     // snap：達成當下的答題數(避免延遲期間又作答而算錯)
   playFanfare();
   const tot=snap.total-goalStart.total, ok=snap.right-goalStart.right, acc=tot?Math.round(ok/tot*100):0;
@@ -1144,7 +1164,7 @@ function launchConfetti(){
 }
 document.getElementById('goalSel').onchange=e=>{
   goalN=+e.target.value; saveSettings();
-  const T=goalTarget(); goalDone = !!T && goalCount()>=T;   // 調低目標時若已達成→直接標記完成(不重播慶祝)
+  const T=goalTarget(); goalDone = !!T && goalReached(T);   // 調低目標時若已達成→直接標記完成(不重播慶祝)
   renderGoal();
 };
 document.getElementById('goalReset').onclick=resetGoal;
